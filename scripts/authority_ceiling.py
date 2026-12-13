@@ -6,7 +6,8 @@
     authority_ceiling.py --selftest prove the gate can fail: a program that reads files must be refused
 
 A report may be narrower than its ceiling, never wider: a new effect, a label whose argument is not
-the ceiling's, or `bounded` turning false (foreign code reachable) fails. Widening the ceiling is a
+the ceiling's, or anything in `unbounded_by` the ceiling does not name (foreign code, or a network held
+unnarrowed, which compiler 0.1.1 and later report) fails. Widening the ceiling is a
 change to ceilings/<name>.json in the same PR, so a reviewer sees it.
 """
 import json, re, subprocess, sys, tempfile
@@ -52,7 +53,7 @@ def report(files, std=True):
 
 
 def snapshot(r):
-    return {"bounded": r["bounded"], "effects": sorted(r["effects"]),
+    return {"bounded": r["bounded"], "unbounded_by": sorted(r["unbounded_by"]), "effects": sorted(r["effects"]),
             "labels": sorted(({"name": l["name"], "argument": l["argument"]} for l in r["labels"]),
                              key=lambda l: (l["name"], str(l["argument"]))),
             "foreign_symbols": sorted(r["foreign_symbols"])}
@@ -60,8 +61,11 @@ def snapshot(r):
 
 def widened(cur, ceil):
     why = []
-    if ceil["bounded"] and not cur["bounded"]:
-        why.append("the report is no longer bounded (foreign code is reachable)")
+    if cur["bounded"] != (not cur["unbounded_by"]):
+        why.append(f"bounded is {cur['bounded']} with unbounded_by {cur['unbounded_by']}")
+    for u in cur["unbounded_by"]:
+        if u not in ceil["unbounded_by"]:
+            why.append(f"the report is unbounded by `{u}`, which is not in the ceiling")
     for e in cur["effects"]:
         if e not in ceil["effects"]:
             why.append(f"new effect `{e}`")
@@ -131,6 +135,8 @@ FORBIDDEN = ("net", "conn_", "listen", "accept", "exec", "clock", "signals", "ff
 # accept, resolve through a poller, or do anything else on the list.
 NETWORK_CLIENTS = {"oci-push", "oci-pull", "oci-ref", "http-probe"}
 CLIENT_EFFECTS = {"net_out", "conn_read", "conn_write", "clock", "poll"}
+# The registry's host is a run-time argument, so a client's dial-out cannot be narrowed. Nothing else may be unbounded.
+CLIENT_UNBOUNDED = ['net_out("")']
 
 
 def forbidden_in(ceil, name=""):
@@ -152,6 +158,13 @@ def selftest():
         forbidden = forbidden_in(ceil_b, b['name'])
         if forbidden:
             print(f"SELFTEST FAIL: the ceiling of {b['name']} grants forbidden effects {forbidden}")
+            bad = 1
+        if ceil_b["unbounded_by"] != (CLIENT_UNBOUNDED if b["name"] in NETWORK_CLIENTS else []):
+            print(f"SELFTEST FAIL: the ceiling of {b['name']} is unbounded by {ceil_b['unbounded_by']}")
+            bad = 1
+        foreign = dict(ceil_b, bounded=False, unbounded_by=ceil_b["unbounded_by"] + ["libc:getpid"])
+        if not widened(foreign, ceil_b):
+            print(f"SELFTEST FAIL: {b['name']} unbounded by foreign code was NOT refused")
             bad = 1
     # the network row of a client is allowed and must be visible in its ceiling: the reviewer sees `net_out ""`
     for b in bins():
