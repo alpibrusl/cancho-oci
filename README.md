@@ -29,7 +29,7 @@ Building an image is I/O and hashing, so the aim is parity with `crane` and `ko`
 ## Open questions that the design must settle
 
 - Layer compression: uncompressed tar is valid but large; gzip needs a DEFLATE encoder that cancho does not have yet; zstd comes later.
-- The push path needs a TLS client; cancho's own TLS has not had its independent review, so the authority report for `push` may be unbounded until it has.
+- The push path uses cancho's own TLS client, which has not had its independent review. The authority report of `push`, `pull` and `ref` is unbounded by `net_out("")` alone, because the registry is a run-time argument; they reach no foreign code.
 - How a registry address becomes a literal for capability narrowing (the same question as in cancho-dns).
 
 ## Building

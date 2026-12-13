@@ -1,5 +1,8 @@
 {
-  "bounded": true,
+  "bounded": false,
+  "unbounded_by": [
+    "net_out(\"\")"
+  ],
   "effects": [
     "args",
     "clock",
